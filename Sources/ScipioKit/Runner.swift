@@ -6,6 +6,7 @@ public typealias PlatformMatrix = [String: Set<SDK>]
 public struct Runner {
     private let options: Options
     private let fileSystem: any FileSystem
+    private let executor: any Executor
 
     public enum Mode: Sendable {
         case createPackage
@@ -13,7 +14,7 @@ public struct Runner {
     }
 
     public enum Error: Swift.Error, LocalizedError {
-        case invalidPackage(URL)
+        case invalidPackage(URL, details: String?)
         case platformNotSpecified
         case compilerError(Swift.Error)
 
@@ -21,8 +22,16 @@ public struct Runner {
             switch self {
             case .platformNotSpecified:
                 return "Any platforms are not spcified in Package.swift"
-            case .invalidPackage(let path):
-                return "Invalid package. \(path.path)"
+            case .invalidPackage(let path, let details):
+                return [
+                    "Invalid package. \(path.path)",
+                    details?.trimmingCharacters(in: .whitespacesAndNewlines),
+                ]
+                .compactMap { detail in
+                    guard let detail, !detail.isEmpty else { return nil }
+                    return detail
+                }
+                .joined(separator: "\n")
             case .compilerError(let error):
                 return "\(error.localizedDescription)"
             }
@@ -32,9 +41,24 @@ public struct Runner {
     private var mode: Mode
 
     public init(mode: Mode, options: Options, fileSystem: (any FileSystem) = LocalFileSystem.default) {
+        self.init(
+            mode: mode,
+            options: options,
+            fileSystem: fileSystem,
+            executor: ProcessExecutor(errorDecoder: StandardErrorOutputDecoder())
+        )
+    }
+
+    init(
+        mode: Mode,
+        options: Options,
+        fileSystem: (any FileSystem) = LocalFileSystem.default,
+        executor: some Executor
+    ) {
         self.mode = mode
         self.options = options
         self.fileSystem = fileSystem
+        self.executor = executor
     }
 
     public enum OutputDirectory {
@@ -60,10 +84,18 @@ public struct Runner {
                 packageDirectory: packageDirectory,
                 mode: mode,
                 resolvedPackagesCachePolicies: options.resolvedPackagesCachePolicies,
-                onlyUseVersionsFromResolvedFile: options.shouldOnlyUseVersionsFromResolvedFile
+                onlyUseVersionsFromResolvedFile: options.shouldOnlyUseVersionsFromResolvedFile,
+                executor: executor
             )
         } catch {
-            throw Error.invalidPackage(packageDirectory)
+            let details: String?
+            if case let .terminated(errorOutput) = error as? ProcessExecutorError {
+                details = errorOutput?.trimmingCharacters(in: .whitespacesAndNewlines)
+            } else {
+                let localizedDescription = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+                details = localizedDescription.isEmpty ? nil : localizedDescription
+            }
+            throw Error.invalidPackage(packageDirectory, details: details)
         }
 
         let buildOptions = try options.buildOptionsContainer.makeBuildOptions(descriptionPackage: descriptionPackage)

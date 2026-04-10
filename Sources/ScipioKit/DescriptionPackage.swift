@@ -45,7 +45,7 @@ struct DescriptionPackage: PackageLocator, Sendable {
         mode: Runner.Mode,
         resolvedPackagesCachePolicies: [Runner.Options.ResolvedPackagesCachePolicy],
         onlyUseVersionsFromResolvedFile: Bool,
-        executor: some Executor = ProcessExecutor(errorDecoder: StandardOutputDecoder())
+        executor: some Executor = ProcessExecutor(errorDecoder: StandardErrorOutputDecoder())
     ) async throws {
         self.packageDirectory = packageDirectory
         self.mode = mode
@@ -56,7 +56,8 @@ struct DescriptionPackage: PackageLocator, Sendable {
             packageLocator: PackageLocation(packageDirectory: packageDirectory),
             rootManifest: self.manifest,
             cachePolicies: resolvedPackagesCachePolicies,
-            fileSystem: LocalFileSystem.default
+            fileSystem: LocalFileSystem.default,
+            executor: executor
         ).resolve()
     }
 

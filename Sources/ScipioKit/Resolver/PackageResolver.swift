@@ -33,7 +33,7 @@ actor PackageResolver {
         rootManifest: Manifest,
         cachePolicies: [Runner.Options.ResolvedPackagesCachePolicy],
         fileSystem: some FileSystem,
-        executor: some Executor = ProcessExecutor(errorDecoder: StandardOutputDecoder())
+        executor: some Executor = ProcessExecutor(errorDecoder: StandardErrorOutputDecoder())
     ) async {
         self.packageDirectory = packageLocator.packageDirectory
         self.rootManifest = rootManifest

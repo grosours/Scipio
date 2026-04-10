@@ -49,6 +49,51 @@ final class RunnerTests: XCTestCase {
         try super.setUpWithError()
     }
 
+    func testInvalidPackageIncludesUnderlyingManifestError() async throws {
+        let manifestError = """
+        error: 'BrokenPackage': Invalid manifest
+        /tmp/BrokenPackage/Package.swift:3:1: error: expected expression
+        """
+        let executor = StubbableExecutor { _ in
+            throw ProcessExecutorError.terminated(errorOutput: manifestError)
+        }
+
+        let runner = Runner(
+            mode: .prepareDependencies,
+            options: .init(
+                baseBuildOptions: .init(isSimulatorSupported: false),
+                shouldOnlyUseVersionsFromResolvedFile: true
+            ),
+            executor: executor
+        )
+
+        do {
+            try await runner.run(
+                packageDirectory: testPackagePath,
+                frameworkOutputDir: .custom(frameworkOutputDir)
+            )
+            XCTFail("The runner must raise an error.")
+        } catch let error as Runner.Error {
+            guard case let .invalidPackage(path, details) = error else {
+                return XCTFail("Unexpected error occurred: \(error.localizedDescription)")
+            }
+
+            XCTAssertEqual(path, testPackagePath)
+            XCTAssertEqual(details, manifestError)
+            XCTAssertEqual(
+                error.localizedDescription,
+                """
+                Invalid package. \(testPackagePath.path)
+                \(manifestError)
+                """
+            )
+            let callCount = await executor.calledCount
+            XCTAssertEqual(callCount, 1)
+        } catch {
+            XCTFail("Unexpected error occurred: \(error.localizedDescription)")
+        }
+    }
+
     func testBuildXCFramework() async throws {
         let runner = Runner(
             mode: .prepareDependencies,
